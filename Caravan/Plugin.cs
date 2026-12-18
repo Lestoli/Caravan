@@ -34,7 +34,7 @@ public sealed class Plugin : IDalamudPlugin
 
         Svc.Commands.AddHandler(Command, new CommandInfo(OnCommand)
         {
-            HelpMessage = "Open Caravan. \"/caravan start\" and \"/caravan stop\" start or stop every linked character.",
+            HelpMessage = "Open Caravan. \"/caravan start\" and \"/caravan stop\" start or stop every linked character. \"/caravan ui\" shows or hides this client's game interface when it is hidden.",
         });
     }
 
@@ -55,6 +55,7 @@ public sealed class Plugin : IDalamudPlugin
         {
             case "start": Brain.SetRunning(true); break;
             case "stop": Brain.SetRunning(false); break;
+            case "ui": Brain.ToggleInterface(Brain.Me); break;
             default: MainWindow.Toggle(); break;
         }
     }

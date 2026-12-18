@@ -65,7 +65,7 @@ public sealed class MainWindow : Window
             ImGui.TableSetupColumn("Zone", ImGuiTableColumnFlags.WidthFixed, 130);
             ImGui.TableSetupColumn("Doing", ImGuiTableColumnFlags.WidthStretch, 2);
             ImGui.TableSetupColumn("Own quest step", ImGuiTableColumnFlags.WidthStretch, 2);
-            ImGui.TableSetupColumn("Window", ImGuiTableColumnFlags.WidthFixed, 95);
+            ImGui.TableSetupColumn("Window", ImGuiTableColumnFlags.WidthFixed, 130);
             ImGui.TableHeadersRow();
             var leader = b.LeaderCid;
             foreach(var m in b.Everyone.ToList())
@@ -93,6 +93,12 @@ public sealed class MainWindow : Window
                 ImGui.SameLine();
                 if(m.Cid == b.MainCid) ImGui.TextColored(Green, "main");
                 else if(ImGui.SmallButton($"Main##{m.Cid}")) b.SetMainWindow(m.Cid);
+                if(Config.HideUi)
+                {
+                    ImGui.SameLine();
+                    if(ImGui.SmallButton($"UI##{m.Cid}")) b.ToggleInterface(m);
+                    if(ImGui.IsItemHovered()) ImGui.SetTooltip("Show this character's game interface, or hide it again.");
+                }
             }
             ImGui.EndTable();
         }
@@ -156,7 +162,7 @@ public sealed class MainWindow : Window
             if(ImGui.IsItemHovered()) ImGui.SetTooltip("Characters only think once per frame, so below about 15 they react and walk noticeably worse.");
             ImGui.Checkbox("Lowest graphics on the other clients (3D resolution, shadows, effects)", ref Config.LowGraphics);
             ImGui.Checkbox("Hide the game interface and chat: everything on the other clients, all but the quest list and Main Scenario guide on the main one", ref Config.HideUi);
-            if(ImGui.IsItemHovered()) ImGui.SetTooltip("Another client shows its interface again while you are clicking in its window.\nA character that is waiting for you to click something shows everything until that is done.\nCaravan's own window stays on the main client.");
+            if(ImGui.IsItemHovered()) ImGui.SetTooltip("\"UI\" in the character list shows one character's interface, and hides it again.\nA character that is waiting for you to click something shows everything until that is done.\nCaravan's own window stays on the main client.");
             ImGui.Checkbox("Draw the fewest characters on the other clients", ref Config.FewObjects);
             if(ImGui.IsItemHovered()) ImGui.SetTooltip("Sets Character and Object Quantity to its minimum. In a crowded city this can hide people and NPCs, so leave it off if characters stop finding their quest NPCs.");
             ImGui.Checkbox("Below-normal processor priority for the other clients", ref Config.LowPriority);

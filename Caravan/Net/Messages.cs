@@ -62,7 +62,7 @@ public sealed class Packet
     public string T = "";       // "s" state, "o" order, "c" command
     public MemberState? S;
     public Order? O;
-    public string? Cmd;         // "run", "stop", "leader", "full+", "full-", "arrange", "order", "main", "focus", "perf", "min"
+    public string? Cmd;         // "run", "stop", "leader", "full+", "full-", "arrange", "order", "main", "focus", "perf", "min", "ui"
     public ulong Arg;
     public List<ulong>? List;   // "arrange" and "order": who has which window slot, main window first
 }

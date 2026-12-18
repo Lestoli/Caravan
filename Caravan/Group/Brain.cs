@@ -66,6 +66,7 @@ public sealed unsafe class Brain : IDisposable
     private readonly ICallGateSubscriber<bool> lifestreamCan = Svc.PluginInterface.GetIpcSubscriber<bool>("Lifestream.CanChangeInstance");
     private readonly ICallGateSubscriber<bool> lifestreamBusy = Svc.PluginInterface.GetIpcSubscriber<bool>("Lifestream.IsBusy");
     private long instanceUntil;         // Lifestream is working the aetheryte menu until then: leave the menus alone
+    private bool showInterface;         // "UI" was pressed for this character: its interface stays visible until pressed again
     private Objective? lastUsedFor;
     private ulong lastUsedId;
     private int useCount;
@@ -297,6 +298,7 @@ public sealed unsafe class Brain : IDisposable
         config.PinCores = (arg >> 11 & 1) != 0;
         config.CoresEach = Math.Max(1, (int)(arg >> 12 & 0xF));
         config.HideUi = (arg >> 16 & 1) != 0;
+        showInterface = false;
         config.Save();
         ApplyRole();
     }
@@ -324,13 +326,22 @@ public sealed unsafe class Brain : IDisposable
 
     /// <summary>
     /// Called every frame. With the option on, a background client shows no interface at all and the main client
-    /// shows only the quest list and Main Scenario guide. A character that is waiting for a click shows everything.
+    /// shows only the quest list and Main Scenario guide. A character that is waiting for a click, or whose "UI"
+    /// button was pressed, shows everything.
     /// </summary>
     public void EveryFrame()
     {
         var mode = 0;
-        if(config.HideUi && roleLow != null && Dialogs.Problem.Length == 0) mode = roleLow.Value ? 1 : 2;
+        var needsClick = Running && Dialogs.Problem.Length > 0;
+        if(config.HideUi && !showInterface && !needsClick && roleLow != null) mode = roleLow.Value ? 1 : 2;
         Frugal.Interface(mode);
+    }
+
+    /// <summary>Show one character's interface while the rest stay hidden, or hide it again.</summary>
+    public void ToggleInterface(MemberState m)
+    {
+        if(m == Me) showInterface = !showInterface;
+        else link.Send(new Packet { T = "c", Cmd = "ui", Arg = m.Cid });
     }
 
     /// <summary>Notices when this client becomes, or stops being, the main one (the main window was swapped, or the leader changed).</summary>
@@ -408,6 +419,7 @@ public sealed unsafe class Brain : IDisposable
             case "c" when p.Cmd == "focus" && p.Arg == Me.Cid: Screens.Focus(); break;
             case "c" when p.Cmd == "perf": ApplyPerformance(p.Arg); break;
             case "c" when p.Cmd == "min": ApplyMinimise(); break;
+            case "c" when p.Cmd == "ui" && p.Arg == Me.Cid: showInterface = !showInterface; break;
             case "c" when p.Cmd == "full+": config.FullAccounts.Add(p.Arg); break;
             case "c" when p.Cmd == "full-": config.FullAccounts.Remove(p.Arg); break;
         }

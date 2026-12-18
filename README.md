@@ -90,10 +90,10 @@ to all clients when you press "Apply to all clients" (or "Best performance", whi
 - **Lowest graphics.** 3D resolution scaling, shadows, anti-aliasing, grass, water and similar effects go to their
   cheapest setting.
 - **Below-normal processor priority.** The main client and the rest of the PC get the processor first.
-- **Hidden interface.** The other clients show no interface or chat at all (it comes back while you are clicking
-  in that window). The main client hides everything except the quest list and the Main Scenario guide. Windows
-  are only hidden from view, so quest dialogue is still answered, and a character that is waiting for you to
-  click something shows everything until that is done.
+- **Hidden interface.** The other clients show no interface or chat at all. The main client hides everything
+  except the quest list and the Main Scenario guide. Windows are only hidden from view, so quest dialogue is still
+  answered. "UI" in the character list (or `/caravan ui` typed on that client) shows one character's interface and
+  hides it again, and a character that is waiting for you to click something shows everything until that is done.
 - **Fewest characters.** Character and Object Quantity at its minimum. This can hide people and NPCs in a crowded
   city, so it is not part of "Best performance".
 - **Own processor cores.** Each of the other clients is kept to its own set of cores.

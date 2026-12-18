@@ -195,17 +195,15 @@ public static class Frugal
 
     /// <summary>
     /// Called every frame. Mode 0 shows the interface as normal. Mode 1 (background clients) switches the whole
-    /// interface off, chat included, the same way the game's own hide-interface key does; it comes back while
-    /// that window is the one being clicked in. Mode 2 (main client) hides every game window except the quest
-    /// list and the Main Scenario guide. Windows are only hidden from view: they still exist, so quest
-    /// dialogue is still answered.
+    /// interface off, chat included, the same way the game's own hide-interface key does. Mode 2 (main client)
+    /// hides every game window except the quest list and the Main Scenario guide. Windows are only hidden from
+    /// view: they still exist, so quest dialogue is still answered.
     /// </summary>
     public static unsafe void Interface(int mode)
     {
         var module = RaptureAtkModule.Instance();
         if(module == null) return;
         if(!Svc.ClientState.IsLoggedIn) mode = 0;
-        if(mode == 1 && Screens.Focused) mode = 0;
 
         if(mode == 1)
         {
