@@ -143,17 +143,19 @@ public sealed class MainWindow : Window
             if(ImGui.Button("Best performance", new Vector2(160, 26)))
             {
                 Config.OthersFps = 20;
+                Config.MainFps = 60;
                 Config.LowGraphics = true;
-                Config.LowPriority = true;
+                Config.LowPriority = false;
                 Config.HideUi = true;
                 Config.Save();
                 b.SetPerformance();
             }
-            if(ImGui.IsItemHovered()) ImGui.SetTooltip("20 fps, lowest graphics, below-normal priority and a hidden interface, applied straight away.");
+            if(ImGui.IsItemHovered()) ImGui.SetTooltip("20 fps and lowest graphics on the other clients, 60 fps on the main one, and a hidden interface, applied straight away.");
             ImGui.SameLine();
             if(ImGui.Button("Everything off", new Vector2(140, 26)))
             {
                 Config.OthersFps = 0;
+                Config.MainFps = 0;
                 Config.LowGraphics = false;
                 Config.FewObjects = false;
                 Config.LowPriority = false;
@@ -165,12 +167,16 @@ public sealed class MainWindow : Window
             ImGui.SetNextItemWidth(200);
             ImGui.SliderInt("Frame rate cap for the other clients (0 = no cap)", ref Config.OthersFps, 0, 60);
             if(ImGui.IsItemHovered()) ImGui.SetTooltip("Characters only think once per frame, so below about 15 they react and walk noticeably worse.");
+            ImGui.SetNextItemWidth(200);
+            ImGui.SliderInt("Frame rate cap for the main client (0 = no cap)", ref Config.MainFps, 0, 144);
+            if(ImGui.IsItemHovered()) ImGui.SetTooltip("With no cap the main client takes as much of the graphics card as it can, which leaves the other clients stuttering.");
             ImGui.Checkbox("Lowest graphics on the other clients (3D resolution, shadows, effects)", ref Config.LowGraphics);
             ImGui.Checkbox("Hide the game interface and chat: everything on the other clients, all but the quest list and Main Scenario guide on the main one", ref Config.HideUi);
             if(ImGui.IsItemHovered()) ImGui.SetTooltip("\"UI\" in the character list shows one character's interface, and hides it again.\nA character that is waiting for you to click something shows everything until that is done.\nCaravan's own window stays on the main client.");
             ImGui.Checkbox("Draw the fewest characters on the other clients", ref Config.FewObjects);
             if(ImGui.IsItemHovered()) ImGui.SetTooltip("Sets Character and Object Quantity to its minimum. In a crowded city this can hide people and NPCs, so leave it off if characters stop finding their quest NPCs.");
             ImGui.Checkbox("Below-normal processor priority for the other clients", ref Config.LowPriority);
+            if(ImGui.IsItemHovered()) ImGui.SetTooltip("Only for a PC with power to spare. On a PC that is already at its limit the other clients get almost no time at all and freeze.");
             ImGui.Checkbox("Give each of the other clients its own processor cores", ref Config.PinCores);
             if(Config.PinCores)
             {
@@ -182,7 +188,7 @@ public sealed class MainWindow : Window
             ImGui.SameLine();
             if(ImGui.Button("Keep this client's graphics as they are now")) b.RememberGraphics();
             if(ImGui.IsItemHovered()) ImGui.SetTooltip("Press this on the main client after changing its graphics settings by hand. Otherwise Caravan puts back the settings it remembered from before.");
-            ImGui.TextColored(Dim, "The frame cap, lowest graphics and priority give most of the saving. Rendering cannot be switched off completely.");
+            ImGui.TextColored(Dim, "The frame caps and lowest graphics give most of the saving. Rendering cannot be switched off completely.");
         }
 
         if(ImGui.CollapsingHeader("Rotations"))
@@ -216,7 +222,7 @@ public sealed class MainWindow : Window
             save |= ImGui.Checkbox("Ride a mount on long walks", ref Config.UseMount);
             save |= ImGui.Checkbox("Do class quests as they come up", ref Config.DoClassQuests);
             save |= ImGui.Checkbox("Form, split and re-join parties automatically", ref Config.ManageParty);
-            save |= ImGui.Checkbox("Move to the main client's instance when a zone is split into instances (needs Lifestream)", ref Config.SameInstance);
+            save |= ImGui.Checkbox("Move to the main client's instance when a zone is split into instances", ref Config.SameInstance);
             save |= ImGui.Checkbox("Queue for story dungeons and trials in parties of four", ref Config.DoDuties);
             save |= ImGui.Checkbox("Queue as Unrestricted Party (when a party is not 1 tank, 1 healer, 2 damage)", ref Config.UnrestrictedParty);
             ImGui.SetNextItemWidth(100);

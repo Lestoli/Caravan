@@ -21,6 +21,8 @@ public static class Frugal
 
     /// <summary>Frames per second this client is held to. 0 = no cap.</summary>
     public static int FpsCap;
+    /// <summary>Hold to the cap even while this is the window being clicked in (the main client).</summary>
+    public static bool CapWhenFocused;
     private static long lastFrame;
 
     /// <summary>
@@ -31,7 +33,7 @@ public static class Frugal
     public static void LimitFrame()
     {
         var cap = FpsCap;
-        if(cap <= 0 || Screens.Focused) { lastFrame = 0; return; }
+        if(cap <= 0 || (!CapWhenFocused && Screens.Focused)) { lastFrame = 0; return; }
         var frame = Stopwatch.Frequency / cap;
         if(lastFrame != 0)
         {
@@ -191,7 +193,7 @@ public static class Frugal
     private static readonly HashSet<nint> keep = new();
     private static readonly HashSet<nint> hidden = new();
     private static bool hidWhole, watching;
-    private static long keepTick;
+    private static long keepTick, hideTick;
 
     /// <summary>
     /// Called every frame. Mode 0 shows the interface as normal. Mode 1 (background clients) switches the whole
@@ -207,7 +209,9 @@ public static class Frugal
 
         if(mode == 1)
         {
-            if(module->IsUiVisible) { module->IsUiVisible = false; hidWhole = true; }
+            // At most once a second: if something keeps bringing the interface back, do not fight it every frame.
+            var tick = Environment.TickCount64;
+            if(module->IsUiVisible && tick - hideTick > 1000) { hideTick = tick; module->IsUiVisible = false; hidWhole = true; }
         }
         else if(hidWhole)
         {

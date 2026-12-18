@@ -42,7 +42,7 @@ public class Configuration : IPluginConfiguration
     public bool DoDuties = true;
     /// <summary>Queue with the Unrestricted Party setting (needed when a party of four is not 1 tank, 1 healer, 2 damage).</summary>
     public bool UnrestrictedParty = false;
-    /// <summary>When a crowded zone is split into instances, move to the instance the main client is in (uses the Lifestream plugin).</summary>
+    /// <summary>When a crowded zone is split into instances, move to the instance the main client is in.</summary>
     public bool SameInstance = true;
     /// <summary>Form, split and re-join parties automatically.</summary>
     public bool ManageParty = true;
@@ -74,6 +74,8 @@ public class Configuration : IPluginConfiguration
     // ---- performance: these apply to every client except the main one ----
     /// <summary>Frame rate cap. 0 = no cap.</summary>
     public int OthersFps = 0;
+    /// <summary>Frame rate cap for the main client itself. 0 = no cap. An uncapped main client takes the graphics card from the rest.</summary>
+    public int MainFps = 0;
     /// <summary>Lowest 3D resolution, shadows and effects.</summary>
     public bool LowGraphics = false;
     /// <summary>Draw the fewest characters the game allows. Can hide people and NPCs in a crowd.</summary>

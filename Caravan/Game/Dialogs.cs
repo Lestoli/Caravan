@@ -14,6 +14,22 @@ namespace Caravan.Game;
 /// <summary>Clicks through the windows a quest puts in the way: talk boxes, accept / complete, hand-ins, yes-no prompts, duty pops.</summary>
 public static unsafe class Dialogs
 {
+    /// <summary>Copy of this zone to move to at the aetheryte (1-9). 0 = not changing instance.</summary>
+    public static int WantInstance;
+    private static string travelLine = "";
+    /// <summary>The aetheryte menu's "Travel to Instanced Area." line, in the game's own language.</summary>
+    private static string TravelLine
+    {
+        get
+        {
+            if(travelLine.Length > 0) return travelLine;
+            try { travelLine = Svc.Data.GetExcelSheet<ECommons.ExcelServices.Sheets.QuestDialogueText>(name: "transport/Aetheryte").GetRow(16).Value.GetText().Trim(); }
+            catch { }
+            if(travelLine.Length == 0) travelLine = "Travel to Instanced Area";
+            return travelLine;
+        }
+    }
+
     private static long deadSince;
     private static long resultSince;
     private static int requestSlot;
@@ -133,6 +149,13 @@ public static unsafe class Dialogs
         if(GenericHelpers.TryGetAddonMaster<AddonMaster.SelectString>(out var pick) && pick.IsAddonReady && pick.EntryCount > 0)
         {
             if(!EzThrottler.Throttle("Caravan.Pick", 500)) return;
+            if(WantInstance is > 0 and < 10)
+            {
+                // Changing instance: first "Travel to Instanced Area.", then the line carrying that instance's number symbol.
+                var symbol = (char)(0xE0B0 + WantInstance);
+                foreach(var e in pick.Entries) if(e.Text.Contains(symbol)) { e.Select(); return; }
+                foreach(var e in pick.Entries) if(Matches(e.Text, TravelLine) || Matches(e.Text, "Travel to Instanced Area")) { e.Select(); return; }
+            }
             foreach(var e in pick.Entries) if(Matches(e.Text, questName) || Matches(e.Text, travelHint)) { e.Select(); return; }
             // An aetheryte's own menu (aethernet, home point...): nothing there is for the quest, so take the last line, Cancel.
             var aetheryte = Svc.Targets.Target?.ObjectKind == Dalamud.Game.ClientState.Objects.Enums.ObjectKind.Aetheryte;

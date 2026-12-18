@@ -34,7 +34,6 @@ folder.
 ## Needs
 
 - **vnavmesh** on every client (does the pathfinding).
-- **Lifestream** on every client, for changing instance (see below). Everything else works without it.
 
 ## Use
 
@@ -55,8 +54,9 @@ that can be used, and the rest stay with it. Boss mechanics are not dodged.
 
 A crowded zone is split into numbered copies, and characters in different copies cannot see each other. The
 character list shows the copy each one is in, after the zone name. A character that is in a different copy from
-the main client walks to the zone's aetheryte and has Lifestream move it over, and the leader waits until
-everyone is together. The main client never moves; if it is in another zone, the leader is used instead.
+the main client walks to the zone's aetheryte and picks the main client's instance from its menu, and the leader
+waits until everyone is together. A character that cannot get there after several tries gives up for five minutes
+so the group is not held up. The main client never moves; if it is in another zone, the leader is used instead.
 Turn this off under Settings.
 
 ## Windows
@@ -83,13 +83,15 @@ problem report" records the same for every client.
 ## Performance
 
 Open Performance in the Caravan window. Everything here applies to every client except the main one, and is sent
-to all clients when you press "Apply to all clients" (or "Best performance", which switches on the first four).
+to all clients when you press "Apply to all clients" (or "Best performance": 20 fps and lowest graphics on the others, 60 fps on the main client, hidden interface).
 
-- **Frame rate cap.** Holds the other clients to the number you set. The window you are clicking in is never
-  slowed. Characters think once per frame, so below about 15 they react and walk worse.
+- **Frame rate caps.** One for the other clients and one for the main client. An uncapped main client takes as
+  much of the graphics card as it can and leaves the rest stuttering. One of the other clients is not slowed
+  while you are clicking in its window. Characters think once per frame, so below about 15 they react and walk worse.
 - **Lowest graphics.** 3D resolution scaling, shadows, anti-aliasing, grass, water and similar effects go to their
   cheapest setting.
-- **Below-normal processor priority.** The main client and the rest of the PC get the processor first.
+- **Below-normal processor priority.** The main client and the rest of the PC get the processor first. Only for a
+  PC with power to spare: on one that is already at its limit the other clients get almost no time and freeze.
 - **Hidden interface.** The other clients show no interface or chat at all. The main client hides everything
   except the quest list and the Main Scenario guide. Windows are only hidden from view, so quest dialogue is still
   answered. "UI" in the character list (or `/caravan ui` typed on that client) shows one character's interface and

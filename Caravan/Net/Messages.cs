@@ -35,6 +35,7 @@ public sealed class MemberState
     public uint Hp, MaxHp;
     public uint Zone;
     public byte Inst;       // which copy of the zone, when a crowded zone is split into instances (0 = not split)
+    public bool InstStuck;  // tried to change instance several times and could not; the group stops waiting for it
     public float X, Y, Z;
     public bool Combat, Busy, Dead;
     public int Pid;         // process id, so another client can let this one take focus

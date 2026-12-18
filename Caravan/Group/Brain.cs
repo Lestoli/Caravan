@@ -7,7 +7,6 @@ using Caravan.Net;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
-using Dalamud.Plugin.Ipc;
 using ECommons.DalamudServices;
 using ECommons.GameHelpers;
 using ECommons.Throttlers;
@@ -64,11 +63,10 @@ public sealed unsafe class Brain : IDisposable
     private int placedCount;            // how many slots there were when this window was last placed
     private long arrangeAt, placeCheckAt, roleSince;
     private bool? roleLow;              // null until this client has worked out whether it is a background client
-    // changing instance is done by the Lifestream plugin
-    private readonly ICallGateSubscriber<int, object> lifestreamChange = Svc.PluginInterface.GetIpcSubscriber<int, object>("Lifestream.ChangeInstance");
-    private readonly ICallGateSubscriber<bool> lifestreamCan = Svc.PluginInterface.GetIpcSubscriber<bool>("Lifestream.CanChangeInstance");
-    private readonly ICallGateSubscriber<bool> lifestreamBusy = Svc.PluginInterface.GetIpcSubscriber<bool>("Lifestream.IsBusy");
-    private long instanceUntil;         // Lifestream is working the aetheryte menu until then: leave the menus alone
+    private readonly Dictionary<ulong, long> lastSeen = new();   // when each character's client last reported, kept after it drops off the list
+    private int instanceTries;          // times the aetheryte was used to change instance without getting there
+    private byte instanceTriedFor;
+    private long instanceGiveUpUntil;
     private bool showInterface;         // "UI" was pressed for this character: its interface stays visible until pressed again
     private Objective? lastUsedFor;
     private ulong lastUsedId;
@@ -287,7 +285,7 @@ public sealed unsafe class Brain : IDisposable
     {
         var arg = (ulong)(uint)Math.Clamp(config.OthersFps, 0, 255) | (config.LowGraphics ? 1UL << 8 : 0) | (config.FewObjects ? 1UL << 9 : 0)
             | (config.LowPriority ? 1UL << 10 : 0) | (config.PinCores ? 1UL << 11 : 0) | (ulong)(uint)Math.Clamp(config.CoresEach, 1, 15) << 12
-            | (config.HideUi ? 1UL << 16 : 0);
+            | (config.HideUi ? 1UL << 16 : 0) | (ulong)(uint)Math.Clamp(config.MainFps, 0, 255) << 17;
         link.Send(new Packet { T = "c", Cmd = "perf", Arg = arg });
         ApplyPerformance(arg);
     }
@@ -301,6 +299,7 @@ public sealed unsafe class Brain : IDisposable
         config.PinCores = (arg >> 11 & 1) != 0;
         config.CoresEach = Math.Max(1, (int)(arg >> 12 & 0xF));
         config.HideUi = (arg >> 16 & 1) != 0;
+        config.MainFps = (int)(arg >> 17 & 0xFF);
         showInterface = false;
         config.Save();
         ApplyRole();
@@ -313,15 +312,22 @@ public sealed unsafe class Brain : IDisposable
         config.Save();
     }
 
+    /// <summary>
+    /// Is this the main client, for the performance options? Uses the main window chosen with Arrange or "Main" even
+    /// while that client is off the list for a moment, so a loading screen does not make another client take over.
+    /// </summary>
+    private bool IsMainClient => Me.Cid != 0 && Me.Cid == (config.MainCid != 0 ? config.MainCid : LeaderCid);
+
     /// <summary>Main client: full speed and its normal graphics. Any other client: whatever the performance options say.</summary>
     private void ApplyRole()
     {
         if(Me.Cid == 0) return;
-        var low = Me.Cid != MainCid;
+        var low = !IsMainClient;
         roleLow = low;
         roleSince = 0;
         if(config.TouchedFps) { Screens.Quiet(null, false); config.TouchedFps = false; }   // undo the old 30 fps option
-        Frugal.FpsCap = low ? Math.Clamp(config.OthersFps, 0, 255) : 0;
+        Frugal.FpsCap = Math.Clamp(low ? config.OthersFps : config.MainFps, 0, 255);
+        Frugal.CapWhenFocused = !low;
         Frugal.ApplyGraphics(config, low);
         Frugal.ApplyProcess(config, low, WindowOrder().IndexOf(Me.Cid) - 1);
         config.Save();
@@ -350,7 +356,7 @@ public sealed unsafe class Brain : IDisposable
     /// <summary>Notices when this client becomes, or stops being, the main one (the main window was swapped, or the leader changed).</summary>
     private void WatchRole(long now)
     {
-        var low = Me.Cid != MainCid;
+        var low = !IsMainClient;
         if(roleLow == low) { roleSince = 0; return; }
         if(roleSince == 0) roleSince = now;
         // Slowing down happens quickly. Speeding up waits, so that a main client which is only on a loading
@@ -405,8 +411,11 @@ public sealed unsafe class Brain : IDisposable
         {
             case "s" when p.S != null && p.S.Cid != 0 && p.S.Cid != Me.Cid:
                 p.S.SeenTick = Environment.TickCount64;
-                // A client that has just started (or come back) may hold an old window order: have the slots handed out again.
-                if(!Others.ContainsKey(p.S.Cid) && config.Arranged && config.AutoArrange && arrangeAt == 0) arrangeAt = p.S.SeenTick + 2500;
+                var away = lastSeen.TryGetValue(p.S.Cid, out var seen) ? p.S.SeenTick - seen : long.MaxValue;
+                lastSeen[p.S.Cid] = p.S.SeenTick;
+                // A client that has just started may hold an old window order: have the slots handed out again.
+                // One that only dropped off for a loading screen is left where it is.
+                if(!Others.ContainsKey(p.S.Cid) && away > 30000 && config.Arranged && config.AutoArrange && arrangeAt == 0) arrangeAt = p.S.SeenTick + 2500;
                 Others[p.S.Cid] = p.S;
                 break;
             case "o" when p.O != null && p.O.Leader == LeaderCid && !IsLeader:
@@ -482,7 +491,7 @@ public sealed unsafe class Brain : IDisposable
             if(m.Dead) { note = $"{m.Name} is down"; break; }
             if(m.Zone != Me.Zone) { if(Order.Rally != null && Me.Zone == Order.Rally.Zone) { note = $"Waiting for {m.Name} to reach this zone"; break; } continue; }
             // Same zone but another copy of it: they cannot see each other until it has moved over.
-            if(anchor != null && m.Inst != 0 && m.Inst != anchor.Inst) { note = $"Waiting for {m.Name} to change to instance {anchor.Inst}"; break; }
+            if(anchor != null && m.Inst != 0 && m.Inst != anchor.Inst && !m.InstStuck) { note = $"Waiting for {m.Name} to change to instance {anchor.Inst}"; break; }
             if(Vector3.Distance(m.Pos, Me.Pos) > config.StragglerDistance) { note = $"Waiting for {m.Name} to catch up"; break; }
             if(!anyCombat && m.HpPct < config.RestHpPercent) { note = $"Resting ({m.Name} is hurt)"; break; }
         }
@@ -528,7 +537,12 @@ public sealed unsafe class Brain : IDisposable
         var complete = want.SetEquals(have);
         if(complete || !config.ManageParty || InDuty || !EzThrottler.Throttle("Caravan.Party", 2000)) return complete;
 
-        var wrong = have.Any(c => !want.Contains(c)) || (have.Count > 0 && inviter != Me && !have.Contains(inviter.Cid));
+        // Someone in the party who should not be there: a linked character that belongs in the other party, or a
+        // stranger. A character whose client only dropped off the list for a moment (a loading screen, a stall)
+        // is still one of us; leaving the party over it is what made everyone leave and re-join.
+        var tick = Environment.TickCount64;
+        bool Stray(ulong c) => !want.Contains(c) && (Others.ContainsKey(c) || !lastSeen.TryGetValue(c, out var t) || tick - t > 120000);
+        var wrong = have.Any(Stray) || (have.Count > 0 && inviter != Me && !have.Contains(inviter.Cid));
         if(wrong)
         {
             Chat.ExecuteCommand("/leave");
@@ -561,12 +575,11 @@ public sealed unsafe class Brain : IDisposable
         // Only look for an invite while we are not already with our inviter.
         var wantInvite = inviter != Me && !partyCids.Contains(inviter.Cid) && !InDuty;
         var now = Environment.TickCount64;
-        var changingInstance = now < instanceUntil;
-        // While Lifestream is picking the instance from the aetheryte's menu, Caravan keeps its hands off the menus.
-        if(config.HandleDialogue && !changingInstance) Dialogs.Tick(config, Me.Obj?.Name ?? "", wantInvite ? inviter.Name : "", travelHint);
+        if(!config.SameInstance || !config.HandleDialogue) Dialogs.WantInstance = 0;
+        if(config.HandleDialogue) Dialogs.Tick(config, Me.Obj?.Name ?? "", wantInvite ? inviter.Name : "", travelHint);
 
         if(Me.Dead) { nav.Stop(); Status = "Down"; return; }
-        if(Occupied && changingInstance) { Status = "Changing instance"; return; }
+        if(Occupied && Dialogs.WantInstance != 0) { Status = "Changing instance"; return; }
         if(Occupied) { Status = Dialogs.Problem.Length > 0 ? "STUCK: " + Dialogs.Problem : Dialogs.InCutscene ? "In a cutscene" : Loading ? "Loading" : "Talking"; return; }
         if(!nav.Installed) { Status = "vnavmesh is not installed"; return; }
 
@@ -594,7 +607,7 @@ public sealed unsafe class Brain : IDisposable
         if(Player.IsCasting) { lastCastTick = Environment.TickCount64; nav.Stop(); Status = "Channelling"; return; }
 
         // A crowded zone is split into copies. Everyone has to be in the same one to see each other.
-        if(config.SameInstance && JoinInstance(now)) return;
+        if(config.SameInstance && config.HandleDialogue && JoinInstance(now)) return;
 
         if(rally == null) { nav.Stop(); Status = QuestInfo.Problem.Length > 0 ? "STUCK: " + QuestInfo.Problem : "Waiting for an objective"; return; }
 
@@ -664,14 +677,24 @@ public sealed unsafe class Brain : IDisposable
     }
 
     /// <summary>
-    /// In a different copy of the zone from the main client: walk to the aetheryte and have Lifestream switch.
-    /// True while that is going on (nothing else should be done this tick).
+    /// In a different copy of the zone from the main client: walk to the aetheryte and pick the main client's
+    /// instance from its menu (the menu itself is answered in Dialogs). True while that is going on.
     /// </summary>
     private bool JoinInstance(long now)
     {
         var anchor = InstanceAnchor(Me.Zone);
-        if(anchor == null || anchor == Me || Me.Inst == 0 || anchor.Inst == Me.Inst) return false;
-        int want = anchor.Inst;
+        if(anchor == null || anchor == Me || Me.Inst == 0 || anchor.Inst == Me.Inst || anchor.Inst > 9)
+        {
+            Dialogs.WantInstance = 0;
+            instanceTries = 0;
+            Me.InstStuck = false;
+            return false;
+        }
+        var want = anchor.Inst;
+        if(want != instanceTriedFor) { instanceTriedFor = want; instanceTries = 0; instanceGiveUpUntil = 0; }
+        // It did not work several times in a row: stop trying for a while and carry on, so the group is not held up for good.
+        if(now < instanceGiveUpUntil) { Dialogs.WantInstance = 0; Me.InstStuck = true; return false; }
+        Me.InstStuck = false;
         var why = $"to join {anchor.Name} in instance {want}";
         if(!nav.Ready) { Status = "Waiting for vnavmesh to load this zone"; return true; }
 
@@ -690,22 +713,26 @@ public sealed unsafe class Brain : IDisposable
             Travel(spot.Value, 6f, $"Going to the aetheryte {why}");
             return true;
         }
-        // Lifestream uses an aetheryte within 11 yalms.
-        if(near > 8f) { Travel(stone.Position, 6f, $"Going to the aetheryte {why}"); return true; }
+        // An aetheryte cannot be walked into: count from its edge, not its middle.
+        var reach = near - stone.HitboxRadius;
+        if(reach > 3.5f && !(nav.Stuck && reach < 8f)) { Travel(stone.Position, 2.5f + stone.HitboxRadius, $"Going to the aetheryte {why}"); return true; }
         nav.Stop();
         if(Dismount()) return true;
         Status = $"Changing instance {why}";
-        try
+        Dialogs.WantInstance = want;
+        if(now - lastCastTick > 2500 && EzThrottler.Throttle("Caravan.Interact", 3000))
         {
-            if(lifestreamBusy.InvokeFunc()) { instanceUntil = now + 3000; return true; }
-            if(!lifestreamCan.InvokeFunc()) { Status = $"STUCK: Lifestream cannot change instance here {why}"; return true; }
-            if(EzThrottler.Throttle("Caravan.Instance", 8000))
+            if(++instanceTries > 6)
             {
-                lifestreamChange.InvokeAction(want);
-                instanceUntil = now + 8000;
+                instanceTries = 0;
+                instanceGiveUpUntil = now + 300000;
+                Dialogs.WantInstance = 0;
+                Status = $"STUCK: could not change instance {why}";
+                return true;
             }
+            Svc.Targets.Target = stone;
+            TargetSystem.Instance()->InteractWithObject((GameObjectStruct*)stone.Address, false);
         }
-        catch { Status = $"STUCK: the Lifestream plugin is needed {why} (this character is in instance {Me.Inst})"; }
         return true;
     }
 
