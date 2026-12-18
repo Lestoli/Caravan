@@ -3,8 +3,8 @@
     "Author": "kiyo",
     "Name": "Caravan",
     "InternalName": "Caravan",
-    "AssemblyVersion": "0.5.1.0",
-    "TestingAssemblyVersion": "0.5.1.0",
+    "AssemblyVersion": "0.5.2.0",
+    "TestingAssemblyVersion": "0.5.2.0",
     "Punchline": "Quest with all of your characters together as one group.",
     "Description": "Links every game client on this PC into one group that travels, fights and quests together: one leader, everyone else follows, nobody moves on until the whole group is ready.",
     "ApplicableVersion": "any",
@@ -20,9 +20,9 @@
     "IsHide": false,
     "IsTestingExclusive": false,
     "DownloadCount": 0,
-    "LastUpdate": 1797613924,
-    "DownloadLinkInstall": "https://github.com/Lestoli/Caravan/releases/download/v0.5.1.0/Caravan.zip",
-    "DownloadLinkUpdate": "https://github.com/Lestoli/Caravan/releases/download/v0.5.1.0/Caravan.zip",
-    "DownloadLinkTesting": "https://github.com/Lestoli/Caravan/releases/download/v0.5.1.0/Caravan.zip"
+    "LastUpdate": 1797615206,
+    "DownloadLinkInstall": "https://github.com/Lestoli/Caravan/releases/download/v0.5.2.0/Caravan.zip",
+    "DownloadLinkUpdate": "https://github.com/Lestoli/Caravan/releases/download/v0.5.2.0/Caravan.zip",
+    "DownloadLinkTesting": "https://github.com/Lestoli/Caravan/releases/download/v0.5.2.0/Caravan.zip"
   }
 ]
