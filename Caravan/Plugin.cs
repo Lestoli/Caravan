@@ -23,6 +23,7 @@ public sealed class Plugin : IDalamudPlugin
         ECommonsMain.Init(pluginInterface, this);
 
         Config = Svc.PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
+        if(Config.ManyClients) Caravan.Game.MultiClient.Release();
         Brain = new Brain(Config);
         MainWindow = new MainWindow(this);
         WindowSystem.AddWindow(MainWindow);

@@ -223,6 +223,8 @@ public sealed class MainWindow : Window
             save |= ImGui.Checkbox("Do class quests as they come up", ref Config.DoClassQuests);
             save |= ImGui.Checkbox("Form, split and re-join parties automatically", ref Config.ManageParty);
             save |= ImGui.Checkbox("Move to the main client's instance when a zone is split into instances", ref Config.SameInstance);
+            save |= ImGui.Checkbox("Let more than two game clients run on this PC", ref Config.ManyClients);
+            if(ImGui.IsItemHovered()) ImGui.SetTooltip("The game refuses to start a third copy while two are running. With this on, each client gives up its place a few seconds after it starts, so the next one can open.");
             save |= ImGui.Checkbox("Queue for story dungeons and trials in parties of four", ref Config.DoDuties);
             save |= ImGui.Checkbox("Queue as Unrestricted Party (when a party is not 1 tank, 1 healer, 2 damage)", ref Config.UnrestrictedParty);
             ImGui.SetNextItemWidth(100);

@@ -35,6 +35,13 @@ folder.
 
 - **vnavmesh** on every client (does the pathfinding).
 
+## More than two clients
+
+The game refuses to start a third copy of itself while two are already running. Caravan lifts that: a few seconds
+after a client starts (once Dalamud has loaded Caravan) it gives up its place, and the next client can open. When
+starting many clients, start the next one only after the previous one has reached the title screen. Turn this off
+under Settings.
+
 ## Use
 
 1. Log all characters in and put them in the same zone.

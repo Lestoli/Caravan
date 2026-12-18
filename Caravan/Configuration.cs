@@ -44,6 +44,8 @@ public class Configuration : IPluginConfiguration
     public bool UnrestrictedParty = false;
     /// <summary>When a crowded zone is split into instances, move to the instance the main client is in.</summary>
     public bool SameInstance = true;
+    /// <summary>Release the game's two-client lock when Caravan loads, so more than two clients can run on this PC.</summary>
+    public bool ManyClients = true;
     /// <summary>Form, split and re-join parties automatically.</summary>
     public bool ManageParty = true;
     /// <summary>Characters on full (paid) accounts. Only these can send party invites.</summary>
