@@ -9,6 +9,7 @@ on:
       - 'repo.json'
       - '**.md'
       - 'build-caravan.cmd'
+      - '.github/**'
   workflow_dispatch:
 
 permissions:
@@ -95,4 +96,6 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add repo.json
           git commit -m "repo.json for $env:VERSION [skip ci]"
+          # Another change may have been pushed while this build ran: put this commit on top of it.
+          git pull --rebase origin main
           git push
