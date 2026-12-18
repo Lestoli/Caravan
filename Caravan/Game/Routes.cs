@@ -64,4 +64,16 @@ public static class Routes
         }
         return best;
     }
+
+    /// <summary>Where this zone's aetheryte stands, from the game's data, for when it is too far away to be seen.</summary>
+    public static Vector3? AetherytePosition(uint zone)
+    {
+        foreach(var a in Svc.Data.GetExcelSheet<Lumina.Excel.Sheets.Aetheryte>())
+        {
+            if(!a.IsAetheryte || a.Territory.RowId != zone) continue;
+            foreach(var l in a.Level)
+                if(l.ValueNullable is { } level && level.Territory.RowId == zone) return new Vector3(level.X, level.Y, level.Z);
+        }
+        return null;
+    }
 }

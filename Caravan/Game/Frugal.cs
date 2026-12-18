@@ -1,8 +1,13 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
+using Dalamud.Game.Addon.Lifecycle;
+using Dalamud.Game.Addon.Lifecycle.AddonArgTypes;
 using Dalamud.Game.Config;
 using ECommons.DalamudServices;
+using FFXIVClientStructs.FFXIV.Client.UI;
+using FFXIVClientStructs.FFXIV.Component.GUI;
 
 namespace Caravan.Game;
 
@@ -177,10 +182,113 @@ public static class Frugal
         catch(Exception ex) { Svc.Log.Warning($"Caravan: could not change processor priority or cores: {ex.Message}"); }
     }
 
-    /// <summary>Plugin is unloading: stop slowing this client down. Graphics are left as they are.</summary>
-    public static void Release(Configuration config)
+    // ---- the game's interface ----
+
+    /// <summary>What the main client keeps on screen: the quest list and the Main Scenario guide.</summary>
+    private static readonly string[] KeepOnMain = { "_ToDoList", "ScenarioTree" };
+    /// <summary>Never touched: the black fades and the loading screen.</summary>
+    private static readonly string[] NeverHide = { "FadeMiddle", "FadeBack", "NowLoading" };
+    private static readonly HashSet<nint> keep = new();
+    private static readonly HashSet<nint> hidden = new();
+    private static bool hidWhole, watching;
+    private static long keepTick;
+
+    /// <summary>
+    /// Called every frame. Mode 0 shows the interface as normal. Mode 1 (background clients) switches the whole
+    /// interface off, chat included, the same way the game's own hide-interface key does; it comes back while
+    /// that window is the one being clicked in. Mode 2 (main client) hides every game window except the quest
+    /// list and the Main Scenario guide. Windows are only hidden from view: they still exist, so quest
+    /// dialogue is still answered.
+    /// </summary>
+    public static unsafe void Interface(int mode)
+    {
+        var module = RaptureAtkModule.Instance();
+        if(module == null) return;
+        if(!Svc.ClientState.IsLoggedIn) mode = 0;
+        if(mode == 1 && Screens.Focused) mode = 0;
+
+        if(mode == 1)
+        {
+            if(module->IsUiVisible) { module->IsUiVisible = false; hidWhole = true; }
+        }
+        else if(hidWhole)
+        {
+            hidWhole = false;
+            if(!module->IsUiVisible) module->IsUiVisible = true;
+        }
+
+        if(mode == 2)
+        {
+            var now = Environment.TickCount64;
+            if(now - keepTick > 500) { keepTick = now; RefreshKeep(); }
+            if(!watching) { Svc.AddonLifecycle.RegisterListener(AddonEvent.PreDraw, OnPreDraw); watching = true; }
+        }
+        else if(watching || hidden.Count > 0) ShowWindows();
+    }
+
+    /// <summary>Looks up the windows that stay on screen. They come and go, so this runs twice a second.</summary>
+    private static unsafe void RefreshKeep()
+    {
+        keep.Clear();
+        foreach(var name in KeepOnMain) Find(name);
+        foreach(var name in NeverHide) Find(name);
+        // One of them was hidden before it was recognised: bring it back.
+        foreach(var address in keep)
+        {
+            if(!hidden.Remove(address)) continue;
+            var unit = (AtkUnitBase*)address;
+            if(unit->RootNode != null) unit->RootNode->ToggleVisibility(true);
+        }
+
+        static void Find(string name)
+        {
+            var address = Svc.GameGui.GetAddonByName(name, 1).Address;
+            if(address != nint.Zero) keep.Add(address);
+        }
+    }
+
+    /// <summary>Runs just before each game window is drawn, so a window the game shows again is hidden again without a flicker.</summary>
+    private static unsafe void OnPreDraw(AddonEvent type, AddonArgs args)
+    {
+        var address = args.Addon.Address;
+        if(address == nint.Zero || keep.Contains(address)) return;
+        var unit = (AtkUnitBase*)address;
+        if(unit->RootNode == null || !unit->RootNode->IsVisible()) return;
+        unit->RootNode->ToggleVisibility(false);
+        hidden.Add(address);
+    }
+
+    /// <summary>Puts back every window this hid.</summary>
+    private static unsafe void ShowWindows()
+    {
+        if(watching) { Svc.AddonLifecycle.UnregisterListener(AddonEvent.PreDraw, OnPreDraw); watching = false; }
+        if(hidden.Count == 0) return;
+        var manager = RaptureAtkUnitManager.Instance();
+        if(manager != null)
+        {
+            // Only windows that are still open: a remembered address may belong to one that has closed since.
+            var list = &manager->AtkUnitManager.AllLoadedUnitsList;
+            for(var i = 0; i < list->Count; i++)
+            {
+                var unit = list->Entries[i].Value;
+                if(unit != null && hidden.Contains((nint)unit) && unit->RootNode != null) unit->RootNode->ToggleVisibility(true);
+            }
+        }
+        hidden.Clear();
+    }
+
+    /// <summary>Plugin is unloading: stop slowing this client down and show its interface again. Graphics are left as they are.</summary>
+    public static unsafe void Release(Configuration config)
     {
         FpsCap = 0;
+        try
+        {
+            ShowWindows();
+            var module = RaptureAtkModule.Instance();
+            if(hidWhole && module != null && !module->IsUiVisible) module->IsUiVisible = true;
+            hidWhole = false;
+        }
+        catch { }
         try
         {
             using var me = Process.GetCurrentProcess();

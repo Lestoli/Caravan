@@ -42,6 +42,8 @@ public sealed class Plugin : IDalamudPlugin
     {
         try { Brain.Update(); }
         catch(Exception ex) { Svc.Log.Error(ex, "Caravan: update failed"); }
+        try { Brain.EveryFrame(); }
+        catch(Exception ex) { Svc.Log.Error(ex, "Caravan: interface hiding failed"); }
         // Last thing in the frame: hold a background client to its frame rate cap.
         try { Caravan.Game.Frugal.LimitFrame(); }
         catch(Exception ex) { Svc.Log.Error(ex, "Caravan: frame limit failed"); }

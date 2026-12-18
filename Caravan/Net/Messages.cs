@@ -34,6 +34,7 @@ public sealed class MemberState
     public int Level;
     public uint Hp, MaxHp;
     public uint Zone;
+    public byte Inst;       // which copy of the zone, when a crowded zone is split into instances (0 = not split)
     public float X, Y, Z;
     public bool Combat, Busy, Dead;
     public int Pid;         // process id, so another client can let this one take focus

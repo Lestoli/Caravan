@@ -7,6 +7,7 @@ using Caravan.Net;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
+using Dalamud.Plugin.Ipc;
 using ECommons.DalamudServices;
 using ECommons.GameHelpers;
 using ECommons.Throttlers;
@@ -60,6 +61,11 @@ public sealed unsafe class Brain : IDisposable
     private int placedCount;            // how many slots there were when this window was last placed
     private long arrangeAt, placeCheckAt, roleSince;
     private bool? roleLow;              // null until this client has worked out whether it is a background client
+    // changing instance is done by the Lifestream plugin
+    private readonly ICallGateSubscriber<int, object> lifestreamChange = Svc.PluginInterface.GetIpcSubscriber<int, object>("Lifestream.ChangeInstance");
+    private readonly ICallGateSubscriber<bool> lifestreamCan = Svc.PluginInterface.GetIpcSubscriber<bool>("Lifestream.CanChangeInstance");
+    private readonly ICallGateSubscriber<bool> lifestreamBusy = Svc.PluginInterface.GetIpcSubscriber<bool>("Lifestream.IsBusy");
+    private long instanceUntil;         // Lifestream is working the aetheryte menu until then: leave the menus alone
     private Objective? lastUsedFor;
     private ulong lastUsedId;
     private int useCount;
@@ -111,6 +117,7 @@ public sealed unsafe class Brain : IDisposable
         {
             var sb = new System.Text.StringBuilder();
             sb.AppendLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  {Me.Name}  job {Me.Job} level {Me.Level}  {(IsLeader ? "LEADER" : "follower")}  running {Running}");
+            sb.AppendLine($"Instance {Me.Inst} (main or leader here is in {InstanceAnchor(Me.Zone)?.Inst.ToString() ?? "-"})");
             sb.AppendLine($"Zone {Me.Zone} \"{QuestInfo.ZoneName(Me.Zone)}\" at {Me.X:F1},{Me.Y:F1},{Me.Z:F1}  hp {Me.HpPct:F0}%");
             sb.AppendLine($"Doing: {Status}");
             sb.AppendLine($"Own objective: {Me.Obj?.ToString() ?? "none"}{(Me.Obj != null ? $"  target {Me.Obj.DataId} radius {Me.Obj.Radius:F1}" : "")}");
@@ -275,7 +282,8 @@ public sealed unsafe class Brain : IDisposable
     public void SetPerformance()
     {
         var arg = (ulong)(uint)Math.Clamp(config.OthersFps, 0, 255) | (config.LowGraphics ? 1UL << 8 : 0) | (config.FewObjects ? 1UL << 9 : 0)
-            | (config.LowPriority ? 1UL << 10 : 0) | (config.PinCores ? 1UL << 11 : 0) | (ulong)(uint)Math.Clamp(config.CoresEach, 1, 15) << 12;
+            | (config.LowPriority ? 1UL << 10 : 0) | (config.PinCores ? 1UL << 11 : 0) | (ulong)(uint)Math.Clamp(config.CoresEach, 1, 15) << 12
+            | (config.HideUi ? 1UL << 16 : 0);
         link.Send(new Packet { T = "c", Cmd = "perf", Arg = arg });
         ApplyPerformance(arg);
     }
@@ -288,6 +296,7 @@ public sealed unsafe class Brain : IDisposable
         config.LowPriority = (arg >> 10 & 1) != 0;
         config.PinCores = (arg >> 11 & 1) != 0;
         config.CoresEach = Math.Max(1, (int)(arg >> 12 & 0xF));
+        config.HideUi = (arg >> 16 & 1) != 0;
         config.Save();
         ApplyRole();
     }
@@ -311,6 +320,17 @@ public sealed unsafe class Brain : IDisposable
         Frugal.ApplyGraphics(config, low);
         Frugal.ApplyProcess(config, low, WindowOrder().IndexOf(Me.Cid) - 1);
         config.Save();
+    }
+
+    /// <summary>
+    /// Called every frame. With the option on, a background client shows no interface at all and the main client
+    /// shows only the quest list and Main Scenario guide. A character that is waiting for a click shows everything.
+    /// </summary>
+    public void EveryFrame()
+    {
+        var mode = 0;
+        if(config.HideUi && roleLow != null && Dialogs.Problem.Length == 0) mode = roleLow.Value ? 1 : 2;
+        Frugal.Interface(mode);
     }
 
     /// <summary>Notices when this client becomes, or stops being, the main one (the main window was swapped, or the leader changed).</summary>
@@ -413,6 +433,7 @@ public sealed unsafe class Brain : IDisposable
         Me.Hp = pc.CurrentHp;
         Me.MaxHp = pc.MaxHp;
         Me.Zone = Svc.ClientState.TerritoryType;
+        Me.Inst = (byte)Math.Min(255u, UIState.Instance()->PublicInstance.InstanceId);
         Me.X = pc.Position.X; Me.Y = pc.Position.Y; Me.Z = pc.Position.Z;
         Me.Combat = Svc.Condition[ConditionFlag.InCombat];
         Me.Dead = Svc.Condition[ConditionFlag.Unconscious];
@@ -439,10 +460,13 @@ public sealed unsafe class Brain : IDisposable
 
         var note = "";
         var anyCombat = Everyone.Any(m => m.Combat);
+        var anchor = config.SameInstance ? InstanceAnchor(Me.Zone) : null;
         foreach(var m in Others.Values)
         {
             if(m.Dead) { note = $"{m.Name} is down"; break; }
             if(m.Zone != Me.Zone) { if(Order.Rally != null && Me.Zone == Order.Rally.Zone) { note = $"Waiting for {m.Name} to reach this zone"; break; } continue; }
+            // Same zone but another copy of it: they cannot see each other until it has moved over.
+            if(anchor != null && m.Inst != 0 && m.Inst != anchor.Inst) { note = $"Waiting for {m.Name} to change to instance {anchor.Inst}"; break; }
             if(Vector3.Distance(m.Pos, Me.Pos) > config.StragglerDistance) { note = $"Waiting for {m.Name} to catch up"; break; }
             if(!anyCombat && m.HpPct < config.RestHpPercent) { note = $"Resting ({m.Name} is hurt)"; break; }
         }
@@ -520,9 +544,13 @@ public sealed unsafe class Brain : IDisposable
         foreach(var p in Svc.Party) partyCids.Add((ulong)p.ContentId);
         // Only look for an invite while we are not already with our inviter.
         var wantInvite = inviter != Me && !partyCids.Contains(inviter.Cid) && !InDuty;
-        if(config.HandleDialogue) Dialogs.Tick(config, Me.Obj?.Name ?? "", wantInvite ? inviter.Name : "", travelHint);
+        var now = Environment.TickCount64;
+        var changingInstance = now < instanceUntil;
+        // While Lifestream is picking the instance from the aetheryte's menu, Caravan keeps its hands off the menus.
+        if(config.HandleDialogue && !changingInstance) Dialogs.Tick(config, Me.Obj?.Name ?? "", wantInvite ? inviter.Name : "", travelHint);
 
         if(Me.Dead) { nav.Stop(); Status = "Down"; return; }
+        if(Occupied && changingInstance) { Status = "Changing instance"; return; }
         if(Occupied) { Status = Dialogs.Problem.Length > 0 ? "STUCK: " + Dialogs.Problem : Dialogs.InCutscene ? "In a cutscene" : Loading ? "Loading" : "Talking"; return; }
         if(!nav.Installed) { Status = "vnavmesh is not installed"; return; }
 
@@ -548,6 +576,9 @@ public sealed unsafe class Brain : IDisposable
 
         // Channelling something outside a fight (attuning, teleporting, mounting): stand still and let it finish.
         if(Player.IsCasting) { lastCastTick = Environment.TickCount64; nav.Stop(); Status = "Channelling"; return; }
+
+        // A crowded zone is split into copies. Everyone has to be in the same one to see each other.
+        if(config.SameInstance && JoinInstance(now)) return;
 
         if(rally == null) { nav.Stop(); Status = QuestInfo.Problem.Length > 0 ? "STUCK: " + QuestInfo.Problem : "Waiting for an objective"; return; }
 
@@ -604,6 +635,62 @@ public sealed unsafe class Brain : IDisposable
         // 4. We are there. Do the step if it is ours, otherwise guard the others.
         if(rally.Same(Me.Obj)) { if(!Dismount()) DoObjective(rally, group); }
         else { nav.Stop(); Status = "Standing by while the others finish this step"; }
+    }
+
+    /// <summary>The character everyone shares an instance with in this zone: the main client if it is here, otherwise the leader.</summary>
+    private MemberState? InstanceAnchor(uint zone)
+    {
+        var mainCid = MainCid;
+        var main = Everyone.FirstOrDefault(m => m.Cid == mainCid);
+        if(main != null && main.Zone == zone && main.Inst != 0) return main;
+        var leader = Leader;
+        return leader != null && leader.Zone == zone && leader.Inst != 0 ? leader : null;
+    }
+
+    /// <summary>
+    /// In a different copy of the zone from the main client: walk to the aetheryte and have Lifestream switch.
+    /// True while that is going on (nothing else should be done this tick).
+    /// </summary>
+    private bool JoinInstance(long now)
+    {
+        var anchor = InstanceAnchor(Me.Zone);
+        if(anchor == null || anchor == Me || Me.Inst == 0 || anchor.Inst == Me.Inst) return false;
+        int want = anchor.Inst;
+        var why = $"to join {anchor.Name} in instance {want}";
+        if(!nav.Ready) { Status = "Waiting for vnavmesh to load this zone"; return true; }
+
+        IGameObject? stone = null;
+        var near = float.MaxValue;
+        foreach(var o in Svc.Objects)
+        {
+            if(o.ObjectKind != ObjectKind.Aetheryte || !o.IsTargetable) continue;
+            var d = Vector3.Distance(o.Position, Me.Pos);
+            if(d < near) { near = d; stone = o; }
+        }
+        if(stone == null)
+        {
+            var spot = Routes.AetherytePosition(Me.Zone);
+            if(spot == null) { nav.Stop(); Status = $"STUCK: cannot find this zone's aetheryte {why}"; return true; }
+            Travel(spot.Value, 6f, $"Going to the aetheryte {why}");
+            return true;
+        }
+        // Lifestream uses an aetheryte within 11 yalms.
+        if(near > 8f) { Travel(stone.Position, 6f, $"Going to the aetheryte {why}"); return true; }
+        nav.Stop();
+        if(Dismount()) return true;
+        Status = $"Changing instance {why}";
+        try
+        {
+            if(lifestreamBusy.InvokeFunc()) { instanceUntil = now + 3000; return true; }
+            if(!lifestreamCan.InvokeFunc()) { Status = $"STUCK: Lifestream cannot change instance here {why}"; return true; }
+            if(EzThrottler.Throttle("Caravan.Instance", 8000))
+            {
+                lifestreamChange.InvokeAction(want);
+                instanceUntil = now + 8000;
+            }
+        }
+        catch { Status = $"STUCK: the Lifestream plugin is needed {why} (this character is in instance {Me.Inst})"; }
+        return true;
     }
 
     private void Follow(MemberState leader)

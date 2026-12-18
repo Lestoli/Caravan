@@ -34,6 +34,7 @@ folder.
 ## Needs
 
 - **vnavmesh** on every client (does the pathfinding).
+- **Lifestream** on every client, for changing instance (see below). Everything else works without it.
 
 ## Use
 
@@ -49,6 +50,14 @@ Parties are formed automatically: one party of everyone in the open world, and t
 the story asks for a dungeon or trial. Each party queues, enters, clears and leaves, then everyone re-joins.
 Inside a duty there are no hand-written routes: the tank goes to the nearest enemy, then to the nearest thing
 that can be used, and the rest stay with it. Boss mechanics are not dodged.
+
+## Instances
+
+A crowded zone is split into numbered copies, and characters in different copies cannot see each other. The
+character list shows the copy each one is in, after the zone name. A character that is in a different copy from
+the main client walks to the zone's aetheryte and has Lifestream move it over, and the leader waits until
+everyone is together. The main client never moves; if it is in another zone, the leader is used instead.
+Turn this off under Settings.
 
 ## Windows
 
@@ -74,13 +83,17 @@ problem report" records the same for every client.
 ## Performance
 
 Open Performance in the Caravan window. Everything here applies to every client except the main one, and is sent
-to all clients when you press "Apply to all clients" (or "Best performance", which switches on the first three).
+to all clients when you press "Apply to all clients" (or "Best performance", which switches on the first four).
 
 - **Frame rate cap.** Holds the other clients to the number you set. The window you are clicking in is never
   slowed. Characters think once per frame, so below about 15 they react and walk worse.
 - **Lowest graphics.** 3D resolution scaling, shadows, anti-aliasing, grass, water and similar effects go to their
   cheapest setting.
 - **Below-normal processor priority.** The main client and the rest of the PC get the processor first.
+- **Hidden interface.** The other clients show no interface or chat at all (it comes back while you are clicking
+  in that window). The main client hides everything except the quest list and the Main Scenario guide. Windows
+  are only hidden from view, so quest dialogue is still answered, and a character that is waiting for you to
+  click something shows everything until that is done.
 - **Fewest characters.** Character and Object Quantity at its minimum. This can hide people and NPCs in a crowded
   city, so it is not part of "Best performance".
 - **Own processor cores.** Each of the other clients is kept to its own set of cores.
