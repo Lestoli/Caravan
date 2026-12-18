@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using Dalamud.Game.ClientState.Conditions;
 using ECommons;
 using ECommons.Automation;
@@ -30,6 +32,37 @@ public static unsafe class Dialogs
         }
     }
 
+    /// <summary>The last menu an NPC offered and the line that was taken, for the status line and the problem report.</summary>
+    public static string LastMenu = "";
+    // How many times each menu (told apart by its lines) has been answered lately, so the same line is not taken for ever.
+    private static readonly Dictionary<string, int> answered = new();
+    private static long answeredTick;
+    private static string menuProblem = "";
+    private static long menuProblemUntil;
+
+    /// <summary>
+    /// Which line to take when none is named after the quest: the first one, but if the same menu keeps coming
+    /// back, the next line each time, so every line gets its turn instead of the first being pressed for ever.
+    /// Once every line has had a turn and the menu is still coming back, that is reported as a problem.
+    /// </summary>
+    private static int NextLine(List<string> lines)
+    {
+        var now = Environment.TickCount64;
+        if(now - answeredTick > 90000) answered.Clear();   // a while since the last menu: start afresh
+        answeredTick = now;
+        var key = string.Join(" | ", lines);
+        var turn = answered.GetValueOrDefault(key);
+        answered[key] = turn + 1;
+        if(turn >= lines.Count)
+        {
+            // Kept up for a little while so the status does not flicker between this and "Talking".
+            menuProblem = $"this menu keeps coming back whatever is picked: {key}";
+            menuProblemUntil = now + 15000;
+            Problem = menuProblem;
+        }
+        return turn % lines.Count;
+    }
+
     private static long deadSince;
     private static long resultSince;
     private static int requestSlot;
@@ -50,8 +83,8 @@ public static unsafe class Dialogs
     /// <param name="travelHint">Name of the zone we are trying to reach, to pick the right destination from a ferry or airship menu.</param>
     public static void Tick(Configuration config, string questName, string inviterName, string travelHint)
     {
-        Problem = "";
         var now = Environment.TickCount64;
+        Problem = now < menuProblemUntil ? menuProblem : "";
         var dead = Svc.Condition[ConditionFlag.Unconscious];
         if(!dead) deadSince = 0;
         else if(deadSince == 0) deadSince = now;
@@ -142,8 +175,11 @@ public static unsafe class Dialogs
         if(GenericHelpers.TryGetAddonMaster<AddonMaster.SelectIconString>(out var icon) && icon.IsAddonReady && icon.EntryCount > 0)
         {
             if(!EzThrottler.Throttle("Caravan.Pick", 500)) return;
-            foreach(var e in icon.Entries) if(Matches(e.Text, questName) || Matches(e.Text, travelHint)) { e.Select(); return; }
-            icon.Entries[0].Select();
+            foreach(var e in icon.Entries) if(Matches(e.Text, questName) || Matches(e.Text, travelHint)) { LastMenu = $"took \"{e.Text}\""; e.Select(); return; }
+            var iconLines = icon.Entries.Select(e => e.Text).ToList();
+            var iconTake = NextLine(iconLines);
+            LastMenu = $"took \"{iconLines[iconTake]}\" from: {string.Join(" | ", iconLines)}";
+            icon.Entries[iconTake].Select();
             return;
         }
         if(GenericHelpers.TryGetAddonMaster<AddonMaster.SelectString>(out var pick) && pick.IsAddonReady && pick.EntryCount > 0)
@@ -156,10 +192,13 @@ public static unsafe class Dialogs
                 foreach(var e in pick.Entries) if(e.Text.Contains(symbol)) { e.Select(); return; }
                 foreach(var e in pick.Entries) if(Matches(e.Text, TravelLine) || Matches(e.Text, "Travel to Instanced Area")) { e.Select(); return; }
             }
-            foreach(var e in pick.Entries) if(Matches(e.Text, questName) || Matches(e.Text, travelHint)) { e.Select(); return; }
+            foreach(var e in pick.Entries) if(Matches(e.Text, questName) || Matches(e.Text, travelHint)) { LastMenu = $"took \"{e.Text}\""; e.Select(); return; }
             // An aetheryte's own menu (aethernet, home point...): nothing there is for the quest, so take the last line, Cancel.
             var aetheryte = Svc.Targets.Target?.ObjectKind == Dalamud.Game.ClientState.Objects.Enums.ObjectKind.Aetheryte;
-            pick.Entries[aetheryte ? pick.EntryCount - 1 : 0].Select();
+            var lines = pick.Entries.Select(e => e.Text).ToList();
+            var take = aetheryte ? lines.Count - 1 : NextLine(lines);
+            LastMenu = $"took \"{lines[take]}\" from: {string.Join(" | ", lines)}";
+            pick.Entries[take].Select();
         }
     }
 

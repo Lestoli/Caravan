@@ -124,6 +124,7 @@ public sealed unsafe class Brain : IDisposable
             sb.AppendLine($"Doing: {Status}");
             sb.AppendLine($"Own objective: {Me.Obj?.ToString() ?? "none"}{(Me.Obj != null ? $"  target {Me.Obj.DataId} radius {Me.Obj.Radius:F1}" : "")}");
             sb.AppendLine($"Quest problem: {QuestInfo.Problem}   Window problem: {Dialogs.Problem}");
+            sb.AppendLine($"Target: {Svc.Targets.Target?.Name.ToString() ?? "none"}   Last menu: {Dialogs.LastMenu}   Times this step's object was used: {useCount}");
             sb.AppendLine($"Game window: {Screens.Describe()}");
             sb.AppendLine($"Window slot {WindowOrder().IndexOf(Me.Cid)} of {WindowOrder().Count}, layout {config.Layout}, main {(Me.Cid == MainCid ? "yes" : "no")}, frame cap {Frugal.FpsCap}, placing problem: {Screens.Problem}");
             sb.AppendLine($"Group objective: {Order.Rally?.ToString() ?? "none"}   hold: {Order.Hold} {Order.Note}");
@@ -580,7 +581,7 @@ public sealed unsafe class Brain : IDisposable
 
         if(Me.Dead) { nav.Stop(); Status = "Down"; return; }
         if(Occupied && Dialogs.WantInstance != 0) { Status = "Changing instance"; return; }
-        if(Occupied) { Status = Dialogs.Problem.Length > 0 ? "STUCK: " + Dialogs.Problem : Dialogs.InCutscene ? "In a cutscene" : Loading ? "Loading" : "Talking"; return; }
+        if(Occupied) { Status = Dialogs.Problem.Length > 0 ? "STUCK: " + Dialogs.Problem : Dialogs.InCutscene ? "In a cutscene" : Loading ? "Loading" : Svc.Targets.Target != null ? $"Talking to {Svc.Targets.Target.Name}" : "Talking"; return; }
         if(!nav.Installed) { Status = "vnavmesh is not installed"; return; }
 
         // Inside a dungeon, trial or solo duty: its own rules.

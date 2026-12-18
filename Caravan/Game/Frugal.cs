@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Threading;
 using Dalamud.Game.Addon.Lifecycle;
 using Dalamud.Game.Addon.Lifecycle.AddonArgTypes;
+using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.Config;
 using ECommons.DalamudServices;
 using FFXIVClientStructs.FFXIV.Client.UI;
@@ -210,8 +211,11 @@ public static class Frugal
         if(mode == 1)
         {
             // At most once a second: if something keeps bringing the interface back, do not fight it every frame.
+            // Never during a conversation, cutscene or loading screen: switching the interface off there can
+            // close the conversation, and the character then starts it again, over and over.
             var tick = Environment.TickCount64;
-            if(module->IsUiVisible && tick - hideTick > 1000) { hideTick = tick; module->IsUiVisible = false; hidWhole = true; }
+            if(InEvent) hideTick = tick;
+            else if(module->IsUiVisible && tick - hideTick > 1000) { hideTick = tick; module->IsUiVisible = false; hidWhole = true; }
         }
         else if(hidWhole)
         {
@@ -227,6 +231,11 @@ public static class Frugal
         }
         else if(watching || hidden.Count > 0) ShowWindows();
     }
+
+    private static bool InEvent =>
+        Svc.Condition[ConditionFlag.OccupiedInQuestEvent] || Svc.Condition[ConditionFlag.OccupiedInEvent] || Svc.Condition[ConditionFlag.Occupied]
+        || Svc.Condition[ConditionFlag.Occupied33] || Svc.Condition[ConditionFlag.OccupiedInCutSceneEvent] || Svc.Condition[ConditionFlag.WatchingCutscene]
+        || Svc.Condition[ConditionFlag.WatchingCutscene78] || Svc.Condition[ConditionFlag.BetweenAreas] || Svc.Condition[ConditionFlag.BetweenAreas51];
 
     /// <summary>Looks up the windows that stay on screen. They come and go, so this runs twice a second.</summary>
     private static unsafe void RefreshKeep()
