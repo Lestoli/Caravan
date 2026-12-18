@@ -41,6 +41,11 @@ public sealed class MainWindow : Window
         ImGui.SameLine();
         ImGui.TextColored(Dim, $"   {b.LinkState}   {1 + b.Others.Count} character(s) linked   This one is {(b.IsLeader ? "the LEADER" : "a follower")}");
 
+        var behind = b.Others.Values.Where(m => m.Ver != Caravan.Group.Brain.Version).Select(m => $"{m.Name} ({(m.Ver.Length > 0 ? m.Ver : "older")})").ToList();
+        if(behind.Count > 0)
+            ImGui.TextWrapped($"Not on the same Caravan version as this client ({Caravan.Group.Brain.Version}): {string.Join(", ", behind)}. Update Caravan on those clients (/xlplugins), or they will ignore newer options.");
+        else ImGui.TextColored(Dim, $"Caravan {Caravan.Group.Brain.Version} on every linked client");
+
         if(!b.NavInstalled) ImGui.TextColored(Red, "vnavmesh is not installed or not enabled on this client. Caravan needs it to walk.");
         else if(!b.NavReady) ImGui.TextColored(Yellow, "vnavmesh is still building the map for this zone.");
 

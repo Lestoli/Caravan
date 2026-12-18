@@ -38,6 +38,7 @@ public sealed class MemberState
     public float X, Y, Z;
     public bool Combat, Busy, Dead;
     public int Pid;         // process id, so another client can let this one take focus
+    public string Ver = ""; // Caravan version on that client; one that is behind ignores options it does not know
     public long Rank;       // how far along the story this character is; lowest goes first
     public Objective? Obj;
     public string Status = "";

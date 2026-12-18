@@ -34,6 +34,9 @@ namespace Caravan.Group;
 /// </summary>
 public sealed unsafe class Brain : IDisposable
 {
+    /// <summary>This client's Caravan version. Every client should be on the same one.</summary>
+    public static readonly string Version = typeof(Brain).Assembly.GetName().Version?.ToString() ?? "";
+
     private readonly Configuration config;
     private readonly Link link;
     private readonly Nav nav = new();
@@ -436,6 +439,7 @@ public sealed unsafe class Brain : IDisposable
         if(Me.Cid != Player.CID && config.NameWindows) Screens.SetTitle($"{pc.Name} - FINAL FANTASY XIV");
         Me.Cid = Player.CID;
         Me.Pid = Screens.ProcessId;
+        Me.Ver = Version;
         Me.EntityId = pc.EntityId;
         Me.Name = pc.Name.ToString();
         Me.World = (ushort)pc.HomeWorld.RowId;
