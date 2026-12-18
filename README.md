@@ -13,15 +13,23 @@ leader, and the group travels, fights and does the main story together:
 Objectives come from the game itself (Main Scenario guide, quest log, map markers), not from hand-written
 routes. When a character cannot work out a step it says `STUCK: ...` in the window instead of guessing.
 
-## Build
+## Install
 
-1. Install the .NET 10 SDK, and start the game through XIVLauncher with Dalamud at least once.
-2. Download this repository (green **Code** button, **Download ZIP**) and unzip it, or `git pull` if you cloned it.
-3. Run `build-caravan.cmd`.
-4. First time only: in game, `/xlsettings` > Experimental > Dev Plugin Locations, add the
-   `Caravan\bin\x64\Release\Caravan.dll` path the script prints, then enable Caravan in `/xlplugins`.
+In game: `/xlsettings` > Experimental > Custom Plugin Repositories, paste this link, tick it and save:
 
-ECommons (by NightmareXIV, MIT licence) is included in the `ECommons` folder, so there is nothing else to fetch.
+    https://raw.githubusercontent.com/Lestoli/Caravan/main/repo.json
+
+Then open `/xlplugins`, search for Caravan and install it. Updates arrive through the plugin installer like any
+other plugin: every change pushed to this repository is built and published automatically.
+
+If Caravan is already loaded on that PC as a dev plugin, remove its entry under Dev Plugin Locations first, or the
+two copies will clash.
+
+## Build it yourself
+
+Only needed for working on the plugin. Install the .NET 10 SDK, start the game through XIVLauncher with Dalamud at
+least once, then run `build-caravan.cmd`. ECommons (by NightmareXIV, MIT licence) is included in the `ECommons`
+folder.
 
 ## Needs
 

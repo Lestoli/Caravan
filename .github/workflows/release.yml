@@ -1,0 +1,98 @@
+name: Build and publish the plugin
+
+# Every push to main builds the plugin, attaches the zip to a new release and rewrites repo.json,
+# which is the file Dalamud reads: anyone who added the repository link gets the update.
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'repo.json'
+      - '**.md'
+      - 'build-caravan.cmd'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      VERSION: 0.5.${{ github.run_number }}.0
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Download Dalamud
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri https://goatcorp.github.io/dalamud-distrib/latest.zip -OutFile dalamud.zip
+          Expand-Archive -Force dalamud.zip "$env:AppData\XIVLauncher\addon\Hooks\dev"
+
+      - name: Build Caravan
+        run: dotnet build Caravan/Caravan.csproj -c Release -p:Version=${{ env.VERSION }}
+
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          $name = 'Caravan'
+          $link = "https://github.com/${{ github.repository }}/releases/download/v$env:VERSION/$name.zip"
+
+          # The build writes the plugin's zip and its manifest next to the dll.
+          $dll = Get-ChildItem -Recurse Caravan/bin -Filter "$name.dll" | Select-Object -First 1
+          if (-not $dll) { throw "$name.dll was not built" }
+          $packed = Get-ChildItem -Recurse Caravan/bin -Filter latest.zip | Select-Object -First 1
+          if ($packed) { Copy-Item $packed.FullName "dist/$name.zip" }
+          else { Compress-Archive -Path "$($dll.DirectoryName)\*" -DestinationPath "dist/$name.zip" }
+          $m = Get-Content (Join-Path $dll.DirectoryName "$name.json") -Raw | ConvertFrom-Json
+
+          $entries = @(
+            [ordered]@{
+              Author = $m.Author
+              Name = $m.Name
+              InternalName = $name
+              AssemblyVersion = $env:VERSION
+              TestingAssemblyVersion = $env:VERSION
+              Punchline = $m.Punchline
+              Description = $m.Description
+              ApplicableVersion = 'any'
+              RepoUrl = "https://github.com/${{ github.repository }}"
+              IconUrl = $null
+              Tags = $m.Tags
+              DalamudApiLevel = 15
+              LoadPriority = 0
+              IsHide = $false
+              IsTestingExclusive = $false
+              DownloadCount = 0
+              LastUpdate = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+              DownloadLinkInstall = $link
+              DownloadLinkUpdate = $link
+              DownloadLinkTesting = $link
+            }
+          )
+          ConvertTo-Json -InputObject $entries -Depth 5 | Set-Content repo.json -Encoding utf8
+
+      - name: Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.VERSION }}
+          name: Caravan ${{ env.VERSION }}
+          files: dist/Caravan.zip
+          make_latest: true
+
+      - name: Publish repo.json
+        shell: pwsh
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add repo.json
+          git commit -m "repo.json for $env:VERSION [skip ci]"
+          git push
