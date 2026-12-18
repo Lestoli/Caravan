@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project Sdk="Dalamud.NET.Sdk/15.0.0">
+  <PropertyGroup>
+    <Version>0.4.5.0</Version>
+    <Author>kiyo</Author>
+    <Authors>kiyo</Authors>
+    <Name>Caravan</Name>
+    <Punchline>Quest with all of your characters together as one group.</Punchline>
+    <Description>Links every game client on this PC into one group that travels, fights and quests together: one leader, everyone else follows, nobody moves on until the whole group is ready.</Description>
+    <Tags>quest;group;multibox</Tags>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Nullable>enable</Nullable>
+    <LangVersion>preview</LangVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ECommons\ECommons\ECommons.csproj" />
+  </ItemGroup>
+</Project>

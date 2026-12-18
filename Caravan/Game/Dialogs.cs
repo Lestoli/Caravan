@@ -1,0 +1,144 @@
+using System;
+using Dalamud.Game.ClientState.Conditions;
+using ECommons;
+using ECommons.Automation;
+using ECommons.DalamudServices;
+using ECommons.Interop;
+using ECommons.Throttlers;
+using ECommons.UIHelpers.AddonMasterImplementations;
+using FFXIVClientStructs.FFXIV.Client.UI.Info;
+using FFXIVClientStructs.FFXIV.Component.GUI;
+
+namespace Caravan.Game;
+
+/// <summary>Clicks through the windows a quest puts in the way: talk boxes, accept / complete, hand-ins, yes-no prompts, duty pops.</summary>
+public static unsafe class Dialogs
+{
+    private static long deadSince;
+    private static long resultSince;
+    private static int requestSlot;
+
+    /// <summary>Set while a window needs something this plugin cannot do by itself.</summary>
+    public static string Problem = "";
+    /// <summary>Until this tick, say yes to the "leave party?" prompt we caused ourselves.</summary>
+    public static long ConfirmLeaveUntil;
+
+    public static bool InCutscene =>
+        Svc.Condition[ConditionFlag.WatchingCutscene] || Svc.Condition[ConditionFlag.WatchingCutscene78] || Svc.Condition[ConditionFlag.OccupiedInCutSceneEvent];
+
+    private static bool InEvent =>
+        Svc.Condition[ConditionFlag.OccupiedInQuestEvent] || Svc.Condition[ConditionFlag.OccupiedInEvent] || Svc.Condition[ConditionFlag.Occupied] || Svc.Condition[ConditionFlag.Occupied33];
+
+    /// <param name="questName">Used to pick the right line when an NPC offers several.</param>
+    /// <param name="inviterName">Whose party invites to accept ("" = nobody's).</param>
+    /// <param name="travelHint">Name of the zone we are trying to reach, to pick the right destination from a ferry or airship menu.</param>
+    public static void Tick(Configuration config, string questName, string inviterName, string travelHint)
+    {
+        Problem = "";
+        var now = Environment.TickCount64;
+        var dead = Svc.Condition[ConditionFlag.Unconscious];
+        if(!dead) deadSince = 0;
+        else if(deadSince == 0) deadSince = now;
+
+        // Party invite from our group's inviter.
+        if(config.AutoJoinParty && inviterName.Length > 0)
+        {
+            var invite = InfoProxyPartyInvite.Instance();
+            if(invite != null && invite->InviteTime != 0 && invite->InviterName.ToString() == inviterName && EzThrottler.Throttle("Caravan.Join", 3000))
+                Chat.ExecuteCommand("/join");
+        }
+
+        // The aethernet list has no place in questing; if it is open (an aetheryte got used twice), close it.
+        var town = (AtkUnitBase*)Svc.GameGui.GetAddonByName("TelepotTown", 1).Address;
+        if(town != null && town->IsVisible)
+        {
+            if(EzThrottler.Throttle("Caravan.CloseTown", 700)) town->Close(true);
+            return;
+        }
+
+        // Duty is ready.
+        if(GenericHelpers.TryGetAddonMaster<AddonMaster.ContentsFinderConfirm>(out var pop) && pop.IsAddonReady)
+        {
+            if(config.DoDuties && EzThrottler.Throttle("Caravan.Commence", 1000)) pop.Commence();
+            return;
+        }
+
+        if(GenericHelpers.TryGetAddonMaster<AddonMaster.SelectYesno>(out var yesno) && yesno.IsAddonReady)
+        {
+            // Dead: give a healer a few seconds to raise us; after that take whatever is offered (raise, or return).
+            if(dead) { if(now - deadSince > 8000 && EzThrottler.Throttle("Caravan.Yes", 1000)) yesno.Yes(); }
+            else if((InEvent || InCutscene || now < ConfirmLeaveUntil || (inviterName.Length > 0 && yesno.Text.Contains(inviterName))) && EzThrottler.Throttle("Caravan.Yes", 500)) yesno.Yes();
+            return;
+        }
+
+        if(InCutscene && config.SkipCutscenes)
+        {
+            if(GenericHelpers.TryGetAddonMaster<AddonMaster.SelectString>(out var skip) && skip.IsAddonReady)
+            {
+                if(skip.EntryCount > 0 && EzThrottler.Throttle("Caravan.Skip", 500)) skip.Entries[0].Select();
+            }
+            else if(EzThrottler.Throttle("Caravan.Esc", 1500)) WindowsKeypress.SendKeypress(LimitedKeys.Escape);
+            return;
+        }
+
+        if(GenericHelpers.TryGetAddonMaster<AddonMaster.Talk>(out var talk) && talk.IsAddonReady)
+        {
+            if(EzThrottler.Throttle("Caravan.Talk", 150)) talk.Click();
+            return;
+        }
+        if(GenericHelpers.TryGetAddonMaster<AddonMaster.JournalAccept>(out var accept) && accept.IsAddonReady)
+        {
+            if(EzThrottler.Throttle("Caravan.Accept", 500)) accept.Accept();
+            return;
+        }
+        if(GenericHelpers.TryGetAddonMaster<AddonMaster.JournalResult>(out var result) && result.IsAddonReady)
+        {
+            if(resultSince == 0) resultSince = now;
+            if(result.Addon->CompleteButton != null && result.Addon->CompleteButton->IsEnabled)
+            {
+                if(EzThrottler.Throttle("Caravan.Complete", 500)) result.Complete();
+            }
+            else if(now - resultSince > 3000) Problem = "choose a quest reward on this character (click one, the rest is automatic)";
+            return;
+        }
+        resultSince = 0;
+
+        // Item hand-in: put the asked-for items in the slots one at a time, then hand over.
+        if(GenericHelpers.TryGetAddonMaster<AddonMaster.Request>(out var request) && request.IsAddonReady)
+        {
+            var menu = (AtkUnitBase*)Svc.GameGui.GetAddonByName("ContextIconMenu", 1).Address;
+            if(request.IsHandOverEnabled) { if(EzThrottler.Throttle("Caravan.HandOver", 700)) request.HandOver(); }
+            else if(menu != null && menu->IsVisible)
+            {
+                if(EzThrottler.Throttle("Caravan.RequestPick", 500)) { Callback.Fire(menu, false, 0, 0, 1021003, 0, 0); requestSlot++; }
+            }
+            else if(EzThrottler.Throttle("Caravan.RequestSlot", 700))
+            {
+                if(requestSlot > 4) { requestSlot = 0; Problem = "could not fill a quest hand-in (is the item in the inventory?)"; }
+                Callback.Fire(request.Base, false, 2, requestSlot, 0, 0);
+            }
+            return;
+        }
+        requestSlot = 0;
+        if(!InEvent) return;
+
+        // An NPC with several things to say: pick the line for our quest or destination, otherwise the first.
+        if(GenericHelpers.TryGetAddonMaster<AddonMaster.SelectIconString>(out var icon) && icon.IsAddonReady && icon.EntryCount > 0)
+        {
+            if(!EzThrottler.Throttle("Caravan.Pick", 500)) return;
+            foreach(var e in icon.Entries) if(Matches(e.Text, questName) || Matches(e.Text, travelHint)) { e.Select(); return; }
+            icon.Entries[0].Select();
+            return;
+        }
+        if(GenericHelpers.TryGetAddonMaster<AddonMaster.SelectString>(out var pick) && pick.IsAddonReady && pick.EntryCount > 0)
+        {
+            if(!EzThrottler.Throttle("Caravan.Pick", 500)) return;
+            foreach(var e in pick.Entries) if(Matches(e.Text, questName) || Matches(e.Text, travelHint)) { e.Select(); return; }
+            // An aetheryte's own menu (aethernet, home point...): nothing there is for the quest, so take the last line, Cancel.
+            var aetheryte = Svc.Targets.Target?.ObjectKind == Dalamud.Game.ClientState.Objects.Enums.ObjectKind.Aetheryte;
+            pick.Entries[aetheryte ? pick.EntryCount - 1 : 0].Select();
+        }
+    }
+
+    private static bool Matches(string text, string wanted) => wanted.Length > 0 && text.Contains(wanted, StringComparison.OrdinalIgnoreCase);
+}
